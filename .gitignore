@@ -1,0 +1,71 @@
+# ---- Secrets / local config -------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+
+# ---- Claude Code / editor local state ---------------------------------------
+.claude/
+.vscode/
+.idea/
+*.code-workspace
+
+# ---- Python -----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+lib60/
+sdist/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Test / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Business data (never publish) ------------------------------------------
+# Downloaded BOM workbooks, generated imports and folder screenshots
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.crdownload
+~$*
+IMPORT/
+Screenshot/
+screenshots/
+*.png
+*.jpg
+*.jpeg
+
+# ---- Logs -------------------------------------------------------------------
+*.log
+logs/
+
+# ---- OS ---------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

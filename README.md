@@ -1,0 +1,225 @@
+# Nike BOX BOM Downloader
+
+A small Selenium automation that logs into **Box** (box.com), finds the BOM
+spreadsheets that were **updated today**, downloads them, date-stamps the
+originals, drops a clean (undated) copy into the local import folder that the
+BOM system picks up, then **screenshots the import folder and emails it** via
+Outlook.
+
+It replaces the manual weekly routine of opening the shared Box folder,
+spotting today's updated files, downloading each one, copying it into the
+import directory, and sending the confirmation email.
+
+> ⚠️ **Run it on Monday.** The script is meant to be run once at the start of
+> the week — it only grabs files whose Box "Updated" column says **Today**.
+
+---
+
+## What it does (step by step)
+
+1. **Log in** to the shared Box folder using the credentials from `.env`.
+2. **Scan the file list** and collect every `.xlsx` whose row shows **"Today"**
+   in the Updated column.
+3. **Download each file** one at a time (right-click → Download), waiting for
+   each download to fully finish before moving on (it watches for
+   `.crdownload` / `.tmp` temp files and a stable file size).
+4. **Date-stamp the original** in the download folder, e.g.
+   `HIT_SU_2027.xlsx` → `HIT_SU_2027_YYYYMMDD_YYYYMMDD.xlsx`.
+5. **Copy a clean (undated) copy** of each file to the final import folder,
+   keeping the original name (`HIT_SU_2027.xlsx`) — this is what the BOM
+   import expects.
+6. **Screenshot the import folder** by opening it in File Explorer, bringing
+   that window to the front, and capturing **just that window** (cropped to its
+   exact position and size), saving a dated PNG
+   (`Import_screenshot_YYYYMMDD.png`) to the screenshot folder. If the window
+   can't be found, it falls back to a full-screen capture.
+7. **Email the screenshot** through Outlook with the image **embedded inline**
+   in the body. In development it opens a **draft to review**; in production it
+   **sends automatically** (controlled by the `auto_send` flag).
+
+If no files were updated today, it prints a message and exits without
+downloading anything.
+
+---
+
+## Execution flow
+
+Python reads the file top to bottom, but the `def` blocks are only
+**definitions** — they don't run until called. The only code that runs on its
+own is the `if __name__ == "__main__":` block at the **bottom**, which is the
+real entry point. From there the calls cascade: `run()` calls the download
+routine, which in turn calls the copy, screenshot, and email steps in order.
+
+So the _file layout_ (which method is written where) doesn't affect the order —
+the **call chain** below does.
+
+```text
+__main__ (bottom of file — entry point)
+│
+▼
+NikeBOXAutomator() → __init__ (paths, flags, open Chrome)
+│
+▼
+run()
+│
+├──► login() sign in to Box
+│
+├──► download_file()
+│ │
+│ ├─ scan rows → collect "Today" files
+│ ├─ for each file:
+│ │ right-click → Download
+│ │ \_wait_for_download() (wait until complete)
+│ │ rename → NAME_YYYYMMDD_YYYYMMDD.xlsx
+│ │ └─ loop back for next file
+│ │
+│ ├─ copy_clean_copies() → import folder
+│ ├─ screenshot_import_folder() → returns shot_path
+│ └─ send_email(shot_path) → Outlook draft/send
+│
+└──► finally: wait for Enter, quit browser
+```
+
+**Runtime order (what happens when):**
+
+1. `NikeBOXAutomator()` → `__init__` (paths, `auto_send` flag, launch Chrome)
+2. `run()`
+3. → `login()`
+4. → `download_file()`
+5. &nbsp;&nbsp;&nbsp;→ `copy_clean_copies()`
+6. &nbsp;&nbsp;&nbsp;→ `screenshot_import_folder()` (returns `shot_path`)
+7. &nbsp;&nbsp;&nbsp;→ `send_email(shot_path)`
+8. → `finally:` wait for Enter, then close the browser
+
+> Note: `send_email` is written near the bottom of the file, but it runs in the
+> **middle** of the process — right after the screenshot — because that's where
+> `download_file()` calls it.
+
+---
+
+## Requirements
+
+- **Windows** with **Google Chrome** installed
+- **Outlook (classic) desktop app** installed and signed in (used to send mail)
+- **Python 3.9+**
+- Python packages:
+  - `selenium`
+  - `webdriver-manager` (auto-downloads the matching ChromeDriver)
+  - `python-dotenv`
+  - `pyautogui` (captures the screenshot)
+  - `pygetwindow` (finds the Explorer window so the shot is cropped to it)
+  - `pywin32` (drives Outlook via COM)
+- Network access to `box.com` and permission to the shared BOM folder
+- An **active, unlocked desktop session** — the screenshot step captures the
+  visible screen, so it won't work headless or on a locked screen.
+
+Install the packages:
+
+```bash
+pip install selenium webdriver-manager python-dotenv pyautogui pygetwindow pywin32
+```
+
+---
+
+## Setup
+
+All machine-specific settings — credentials, the Box link, folder paths, mail
+recipients — live in a **`.env`** file. Nothing sensitive is hardcoded in the
+scripts.
+
+1. Copy the template and fill it in:
+
+   ```bash
+   copy .env.example .env
+   ```
+
+   > 🔒 `.env` holds real credentials and the Box shared link. It is listed in
+   > `.gitignore` — **never commit it or share it.**
+
+2. Fill in the values:
+
+   | Variable            | Meaning                                                             |
+   | ------------------- | ------------------------------------------------------------------- |
+   | `BOX_EMAIL`         | Box account used to sign in                                          |
+   | `BOX_PASSWORD`      | That account's password                                              |
+   | `BOX_SHARED_URL`    | The `https://app.box.com/s/...` shared-folder link (**a secret** — anyone holding it can reach the folder) |
+   | `DOWNLOAD_DIR`      | Where Chrome downloads files (and the date-stamped copies are kept) |
+   | `IMPORT_DIR`        | Final import folder — clean, undated copies land here                |
+   | `SCREENSHOT_DIR`    | Where the dated folder screenshots are saved                         |
+   | `BOM_BASE_DIR`      | Where `adjustFile.py` writes `BOM1.xlsx`…`BOM5.xlsx`                 |
+   | `MAIL_TO` / `MAIL_CC` | Recipients, separated by `;`                                       |
+   | `MAIL_SUBJECT` / `MAIL_GREETING` / `MAIL_BODY_TEXT` | Contents of the notification mail    |
+   | `AUTO_SEND`         | `false` → **dev**: opens a draft to review. `true` → **production**: sends automatically |
+   | `DTEXEC_PATH`       | Path to SQL Server's `dtexec.exe`                                    |
+   | `SSIS_PACKAGE_PATH` | Path to the `IMPORT_BOMNIKE` `Package.dtsx`                          |
+
+   `DOWNLOAD_DIR` must already exist and be writable. `IMPORT_DIR` and
+   `SCREENSHOT_DIR` are created automatically if missing (via
+   `os.makedirs(..., exist_ok=True)`).
+
+   Any missing variable raises a clear `Missing required setting '<NAME>'`
+   error at startup rather than failing silently mid-run.
+
+---
+
+## How to run
+
+```bash
+python main.py
+```
+
+A Chrome window opens and drives itself through login and the downloads. The
+terminal prints progress for each file (found → downloading → renamed →
+copied). Near the end it opens the import folder in Explorer, captures a
+screenshot, and either opens an Outlook draft (dev) or sends the mail
+(production). When it finishes it waits for you to **press Enter** before
+closing the browser, so you can review the result.
+
+---
+
+## Files
+
+| File                  | What it is                                                                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.py`             | The current script: download today's files, date-stamp them, copy clean copies to the import folder, screenshot the folder, **and** email it via Outlook |
+| `adjustFile.py`       | Post-processing: deletes the unused columns, builds the `SEASON_U` column, then runs the SSIS import package                                              |
+| `Version/Version1.py` | Earlier version — downloads + date-stamps only (no copy-to-import step)                                                                                  |
+| `.env.example`        | Template listing every setting — copy to `.env` and fill in                                                                                               |
+| `.env`                | Your real credentials and paths (**private — git-ignored, never committed**)                                                                              |
+
+---
+
+## Notes & caveats
+
+- **Selenium is brittle by nature.** If Box changes its page layout, the
+  element lookups (email/password fields, the row list, the Download button)
+  may need updating. The script uses flexible XPaths to reduce this, but a
+  major Box UI change can still break it.
+- **One file at a time.** Downloads are processed sequentially and each one is
+  verified complete before the next starts, so a slow file won't get truncated.
+- **Re-running the same day** is safe: a date-stamped file that already exists
+  is removed and re-created, and the clean copy is overwritten.
+- **"Today" is Box's own label**, based on Box's timezone/clock — that's why
+  the Monday-morning run works.
+- **The screenshot is cropped to the Explorer window.** The script opens the
+  import folder, finds the window by its title (the folder name, e.g.
+  `Import`), brings it to the front with `activate()`, and captures only that
+  window's rectangle. Notes:
+  - The window must actually come to the **front** — if another window covers
+    it, the capture grabs those pixels instead. If `activate()` proves
+    unreliable on this machine, use the `minimize()` / `restore()` workaround.
+  - Matching is by title **substring**, so avoid having another window with the
+    folder name in its title open at the same time.
+  - If no matching window is found, it falls back to a **full-screen** capture
+    so you still get an image to email.
+- **Outlook must be installed and signed in.** The email is sent as the
+  signed-in Outlook user via COM, so no SMTP server or password is needed.
+  With `auto_send = True`, Outlook may show a one-time security prompt
+  depending on your organization's settings.
+- **Inline image** is embedded using a `Content-ID` (CID) on the attachment
+  referenced by `<img src="cid:...">` in the HTML body. The CID in the body
+  must match the one set on the attachment.
+- **The Box shared-folder link is a credential.** It lives in `.env` as
+  `BOX_SHARED_URL`; update it there if the shared folder changes. Anyone who
+  obtains that link may be able to reach the folder without signing in, so
+  treat it like a password — don't paste it into issues, commits or chats.
