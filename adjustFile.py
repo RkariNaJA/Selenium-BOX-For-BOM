@@ -1,4 +1,4 @@
-# Can be run only on Monday
+# Adjust File for SSIS
 import os
 import datetime
 import subprocess

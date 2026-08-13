@@ -1,4 +1,5 @@
-#Can be run only on Monday
+# Download BOM from BOX and Email to P'ta
+from sqlalchemy import true
 from selenium.webdriver.chrome import remote_connection
 import time
 from selenium import webdriver
@@ -15,6 +16,7 @@ import win32com.client as win32
 import os
 import glob
 import shutil
+from PIL import ImageGrab
 from datetime import datetime
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -85,7 +87,8 @@ class NikeBOXAutomator:
         verify_btn.click()
 
         print("Login completed.")
-        time.sleep(5)
+        time.sleep(5)        
+        
 
     def _wait_for_download(self, files_before, timeout=180):
         """Wait until a new .xlsx finishes downloading and return its path."""
@@ -118,7 +121,26 @@ class NikeBOXAutomator:
             time.sleep(1)
         return None
 
+
+    def clean_folders(self):
+        """Delete all files in the download and import folders before a new run.
+        (Screenshot folder is intentionally left alone.)"""
+        for folder in (self.base_path, self.dest_path):
+            if not os.path.isdir(folder):
+                print(f"  (skip) folder does not exist: {folder}")
+                continue
+            print(f"Cleaning {folder} ...")
+            for f in glob.glob(os.path.join(folder, "*")):
+                try:
+                    if os.path.isfile(f):
+                        os.remove(f)
+                        print(f"  ✓ deleted {os.path.basename(f)}")
+                except Exception as e:
+                    print(f"  ✗ could not delete {os.path.basename(f)}: {e}")
+
     def download_file(self):
+        self.clean_folders()
+
         print("Finding files updated 'Today'...")
 
         today = datetime.now().strftime("%Y%m%d")   # e.g. 20260715
@@ -231,7 +253,9 @@ class NikeBOXAutomator:
             
             if win is None:
                 print("  ✗ Could not find the Explorer window — capturing full screen instead.")
-                screenshot = pyautogui.screenshot()
+                # screenshot = pyautogui.screenshot()
+                # all_screens=True so it still works across both monitors
+                screenshot = ImageGrab.grab(all_screens=True) #Not Tested
             else:
                 try:
                     win.activate() # bring Explorer with the path "Import" window to front
@@ -244,8 +268,8 @@ class NikeBOXAutomator:
                         pass
 
                 time.sleep(3)
-                region = (win.left, win.top, win.width, win.height) #Build a rectangle that tell the libary(pyautogui) which area need to be screenshot of the screen
-                screenshot = pyautogui.screenshot(region=region)
+                bbox = (win.left, win.top, win.width, win.height) #Build a rectangle that tell the libary(pyautogui) which area need to be screenshot of the screen
+                screenshot = ImageGrab.grab(bbox=bbox, all_screens = true) #Not Tested
                 # screenshot = pyautogui.screenshot()  # full screen screenshot
 
             today = datetime.now().strftime("%Y%m%d")
