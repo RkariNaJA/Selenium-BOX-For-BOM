@@ -1,4 +1,5 @@
 # Download BOM from BOX and Email to P'ta
+from PIL import ImageWin
 from sqlalchemy import true
 from selenium.webdriver.chrome import remote_connection
 import time
@@ -255,7 +256,7 @@ class NikeBOXAutomator:
                 print("  ✗ Could not find the Explorer window — capturing full screen instead.")
                 # screenshot = pyautogui.screenshot()
                 # all_screens=True so it still works across both monitors
-                screenshot = ImageGrab.grab(all_screens=True) #Not Tested
+                screenshot = ImageGrab.grab(all_screens=True) #Tested ; Working well
             else:
                 try:
                     win.activate() # bring Explorer with the path "Import" window to front
@@ -268,8 +269,17 @@ class NikeBOXAutomator:
                         pass
 
                 time.sleep(3)
-                bbox = (win.left, win.top, win.width, win.height) #Build a rectangle that tell the libary(pyautogui) which area need to be screenshot of the screen
-                screenshot = ImageGrab.grab(bbox=bbox, all_screens = true) #Not Tested
+                # bbox = (win.left, win.top, win.left + win.width, win.top + win.height) #Build a rectangle that tell the libary(pyautogui) which area need to be screenshot of the screen
+                # Use this version if the attributes are properties:
+                left = int(win.left)
+                top = int(win.top)
+                right = left + int(win.width)
+                bottom = top + int(win.height)
+
+                bbox = (left, top, right, bottom)
+                print(f"Capturing window with bbox: {bbox}")
+                screenshot = ImageGrab.grab(bbox=bbox) #Working but folder need to be in the main screen
+                # screenshot = ImageGrab.grab(bbox=bbox, all_screens=true) #Not Working
                 # screenshot = pyautogui.screenshot()  # full screen screenshot
 
             today = datetime.now().strftime("%Y%m%d")
@@ -336,7 +346,7 @@ class NikeBOXAutomator:
 
         except Exception as e:
             print(f"Error occurred: {e}")
-            input("Error occurred. Press Enter to close the browser...")
+            # input("Error occurred. Press Enter to close the browser...")
 
         finally:
             # input("Press Enter to close the browser...")
