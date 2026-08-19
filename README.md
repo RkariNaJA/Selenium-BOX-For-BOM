@@ -1,17 +1,20 @@
 # Nike BOX BOM Downloader
 
 A small Selenium automation that logs into **Box** (box.com), finds the BOM
-spreadsheets that were **updated today**, downloads them, date-stamps the
+spreadsheets that were **updated today or yesterday**, downloads them,
+date-stamps the
 originals, drops a clean (undated) copy into the local import folder that the
 BOM system picks up, then **screenshots the import folder and emails it** via
 Outlook.
 
 It replaces the manual weekly routine of opening the shared Box folder,
-spotting today's updated files, downloading each one, copying it into the
+spotting recently updated files, downloading each one, copying it into the
 import directory, and sending the confirmation email.
 
 > ⚠️ **Run it on Monday.** The script is meant to be run once at the start of
-> the week — it only grabs files whose Box "Updated" column says **Today**.
+> the week — it only grabs files whose Box "Updated" column says **Today** or
+> **Yesterday**. Anything older is skipped, so a file updated on Friday is
+> still missed by a Monday run.
 
 ---
 
@@ -19,7 +22,7 @@ import directory, and sending the confirmation email.
 
 1. **Log in** to the shared Box folder using the credentials from `.env`.
 2. **Scan the file list** and collect every `.xlsx` whose row shows **"Today"**
-   in the Updated column.
+   or **"Yesterday"** in the Updated column, remembering which label it had.
 3. **Download each file** one at a time (right-click → Download), waiting for
    each download to fully finish before moving on (it watches for
    `.crdownload` / `.tmp` temp files and a stable file size).
@@ -37,8 +40,8 @@ import directory, and sending the confirmation email.
    in the body. In development it opens a **draft to review**; in production it
    **sends automatically** (controlled by the `auto_send` flag).
 
-If no files were updated today, it prints a message and exits without
-downloading anything.
+If no files were updated today or yesterday, it prints a message and exits
+without downloading anything.
 
 ---
 
@@ -66,11 +69,11 @@ run()
 │
 ├──► download_file()
 │ │
-│ ├─ scan rows → collect "Today" files
+│ ├─ scan rows → collect "Today" / "Yesterday" files
 │ ├─ for each file:
 │ │ right-click → Download
 │ │ \_wait_for_download() (wait until complete)
-│ │ rename → NAME_YYYYMMDD_YYYYMMDD.xlsx
+│ │ rename → NAME_<updated>_<today>.xlsx
 │ │ └─ loop back for next file
 │ │
 │ ├─ copy_clean_copies() → import folder
@@ -181,9 +184,11 @@ closing the browser, so you can review the result.
 
 | File                  | What it is                                                                                                                                               |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.py`             | The current script: download today's files, date-stamp them, copy clean copies to the import folder, screenshot the folder, **and** email it via Outlook |
+| `main.py`             | The current script: download today's and yesterday's files, date-stamp them, copy clean copies to the import folder, screenshot the folder, **and** email it via Outlook |
 | `adjustFile.py`       | Post-processing: deletes the unused columns, builds the `SEASON_U` column, then runs the SSIS import package                                              |
 | `Version/Version1.py` | Earlier version — downloads + date-stamps only (no copy-to-import step)                                                                                  |
+| `Version/Version2.py` | Earlier version — adds the copy-to-import step                                                                                                          |
+| `Version/Version3.py` | Earlier version — **Yesterday-only** stopgap (the `"Today"` check commented out); superseded by `main.py` handling both labels                           |
 | `.env.example`        | Template listing every setting — copy to `.env` and fill in                                                                                               |
 | `.env`                | Your real credentials and paths (**private — git-ignored, never committed**)                                                                              |
 
@@ -199,8 +204,11 @@ closing the browser, so you can review the result.
   verified complete before the next starts, so a slow file won't get truncated.
 - **Re-running the same day** is safe: a date-stamped file that already exists
   is removed and re-created, and the clean copy is overwritten.
-- **"Today" is Box's own label**, based on Box's timezone/clock — that's why
-  the Monday-morning run works.
+- **"Today" / "Yesterday" are Box's own labels**, based on Box's timezone/clock
+  — that's why the Monday-morning run works.
+- **The two dates in a filename can differ.** A file updated yesterday is saved
+  as `NAME_<yesterday>_<today>.xlsx`; a file updated today gets the same date
+  twice. The first date is when Box says it changed, the second is the run date.
 - **The screenshot is cropped to the Explorer window.** The script opens the
   import folder, finds the window by its title (the folder name, e.g.
   `Import`), brings it to the front with `activate()`, and captures only that

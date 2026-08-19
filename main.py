@@ -1,4 +1,5 @@
 # Download BOM from BOX and Email to P'ta
+from time import strftime
 from PIL import ImageWin
 from sqlalchemy import true
 from selenium.webdriver.chrome import remote_connection
@@ -142,34 +143,39 @@ class NikeBOXAutomator:
     def download_file(self):
         self.clean_folders()
 
-        print("Finding files updated 'Today'...")
+        print("Finding files updated 'Today' or 'Yesterday'...")
 
-        today = datetime.now().strftime("%Y%m%d")   # e.g. 20260715
+        today = datetime.now().strftime("%Y%m%d")                            # e.g. 20260715
+        yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")  # parens = no crash
 
-        # Step 1: collect the NAMES of rows whose UPDATED text says "Today"
+        # Step 1: collect (filename, day_label) for rows updated Today or Yesterday
         rows = self.driver.find_elements(By.XPATH, "//div[@role='row']")
-        today_files = []
+        matched_files = []
         for row in rows:
             text = row.text
             if "Today" in text:
-            # if "Yesterday" in text:
-                for token in text.split():
-                    if token.endswith(".xlsx"):
-                        today_files.append(token)
-                        break
+                label = "Today"
+            elif "Yesterday" in text:
+                label = "Yesterday"
+            else:
+                continue                      # skip older rows
+            for token in text.split():
+                if token.endswith(".xlsx"):
+                    matched_files.append((token, label))
+                    break
 
-        print(f"Found {len(today_files)} file(s) updated today: {today_files}")
+        print(f"Found {len(matched_files)} file(s): {matched_files}")
 
-        if not today_files:
-            print("No files updated today — nothing to download.")
+        if not matched_files:
+            print("No files updated today or yesterday — nothing to download.")
             return
 
         # keep track of (dated_path, clean_name) for the copy step
         renamed_files = []
 
         # Step 2: download each, re-finding the row fresh each time
-        for filename in today_files:
-            print(f"Downloading '{filename}'...")
+        for filename, label in matched_files:
+            print(f"Downloading '{filename}' (updated {label})...")
             try:
                 # snapshot the folder BEFORE clicking download
                 files_before = set(glob.glob(os.path.join(self.base_path, "*")))
@@ -192,7 +198,12 @@ class NikeBOXAutomator:
                     ext = os.path.splitext(downloaded)[1]              # .xlsx
                     clean_name = os.path.basename(downloaded)          # HIT_SU_2027.xlsx
                     stem = os.path.splitext(clean_name)[0]             # HIT_SU_2027
-                    dated_name = f"{stem}_{today}_{today}{ext}"        # HIT_SU_2027_20260715_20260715.xlsx
+
+                    if label == "Today":
+                        dated_name = f"{stem}_{today}_{today}{ext}"        # HIT_SU_2027_20260715_20260715.xlsx
+                    else:  # Yesterday
+                        dated_name = f"{stem}_{yesterday}_{today}{ext}"    # HIT_SU_2027_20260714_20260715.xlsx
+
                     dated_path = os.path.join(self.base_path, dated_name)
 
                     # if a file with that name already exists, remove it first
