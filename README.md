@@ -182,15 +182,72 @@ closing the browser, so you can review the result.
 
 ## Files
 
-| File                  | What it is                                                                                                                                               |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.py`             | The current script: download today's and yesterday's files, date-stamp them, copy clean copies to the import folder, screenshot the folder, **and** email it via Outlook |
-| `adjustFile.py`       | Post-processing: deletes the unused columns, builds the `SEASON_U` column, then runs the SSIS import package                                              |
-| `Version/Version1.py` | Earlier version — downloads + date-stamps only (no copy-to-import step)                                                                                  |
-| `Version/Version2.py` | Earlier version — adds the copy-to-import step                                                                                                          |
-| `Version/Version3.py` | Earlier version — **Yesterday-only** stopgap (the `"Today"` check commented out); superseded by `main.py` handling both labels                           |
-| `.env.example`        | Template listing every setting — copy to `.env` and fill in                                                                                               |
-| `.env`                | Your real credentials and paths (**private — git-ignored, never committed**)                                                                              |
+```text
+BOX Selenium For BOM/
+│
+├─ FlowBOM.py            ★ Orchestrator — run this for the full flow
+│                          Runs each script in FLOWBOM_SCRIPTS as a subprocess
+│                          (default: main.py → adjustFile.py), timing each step
+│                          and writing a run log. Stops at the first failure when
+│                          FLOWBOM_STOP_ON_FAIL is set, and prints a
+│                          SUCCESS/FAILED tally at the end. Forces stdout to
+│                          UTF-8 so the Thai and emoji output survives a legacy
+│                          Windows code page.
+│
+├─ main.py               Step 1 — download from Box, then email
+│                          class NikeBOXAutomator:
+│                            login()                    Chrome + Selenium into the shared Box link
+│                            clean_folders()            clears the download/import folders first
+│                            download_file()            finds rows marked Today or Yesterday,
+│                                                       downloads each, date-stamps it
+│                                                       NAME_<updated>_<today>.xlsx
+│                            _wait_for_download()       polls until the .crdownload settles (180 s cap)
+│                            copy_clean_copies()        drops undated copies into IMPORT_DIR
+│                            screenshot_import_folder() opens the folder, crops to that window
+│                            send_email()               Outlook via COM; AUTO_SEND=false only drafts
+│
+├─ adjustFile.py         Step 2 — reshape the workbook, then load it
+│                          class NikeBoxAdjustFile:
+│                            adjustFile()          deletes the unused columns and builds SEASON_U
+│                            _build_season_column()  the SEASON_U derivation
+│                            _last_contiguous_row()  finds the real end of data (stops at the
+│                                                    first gap, so trailing junk is ignored)
+│                            runImport()           invokes the SSIS package via dtexec.exe
+│
+├─ Version/              Archived snapshots — none of these are run
+│  ├─ Version1.py          Monday-only; download + date-stamp, no copy-to-import
+│  ├─ Version2.py          adds the copy-to-import step
+│  └─ Version3.py          Yesterday-only stopgap (the "Today" check commented out).
+│                          It traded one blind spot for the other; main.py now
+│                          handles both labels, which supersedes it.
+│  └─ __pycache__/         compiled bytecode (git-ignored)
+│
+├─ .env                  ⚠️ Real credentials and paths. Git-ignored — never commit.
+│                          Box login, the shared URL, DOWNLOAD_DIR / IMPORT_DIR /
+│                          SCREENSHOT_DIR, the mail fields, AUTO_SEND, dtexec +
+│                          package paths, and the FLOWBOM_* settings.
+├─ .env.example          Template of every key above, with the values stripped.
+│                          Copy to .env and fill in. This one IS committed.
+├─ .gitignore            Keeps secrets and business data out of git: .env, all
+│                          *.xlsx/*.xls/*.csv, IMPORT/, Screenshot/, *.png,
+│                          logs, __pycache__, venvs.
+├─ README.md             This file.
+├─ .claude/              Editor-local Claude Code settings (git-ignored).
+└─ __pycache__/          Compiled bytecode (git-ignored).
+```
+
+**Not in the repo — created at runtime, and all git-ignored.** The paths come from
+`.env`, so yours may differ:
+
+| Path                | Set by            | What lands there                                     |
+| ------------------- | ----------------- | ---------------------------------------------------- |
+| `DOWNLOAD_DIR`      | `.env`            | Raw downloads from Box, then the date-stamped copies |
+| `IMPORT_DIR`        | `.env`            | The undated clean copies the BOM system picks up     |
+| `SCREENSHOT_DIR`    | `.env`            | The cropped folder screenshot that gets emailed      |
+| `FLOWBOM_LOG_FILE`  | `.env`            | Per-run log from the orchestrator                    |
+
+> **Entry points:** `python FlowBOM.py` for the whole flow, or run `main.py` and
+> `adjustFile.py` individually — both have an `if __name__ == "__main__"` block.
 
 ---
 
