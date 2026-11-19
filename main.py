@@ -17,6 +17,9 @@ import pygetwindow  as gw
 import win32com.client as win32
 import os
 import glob
+import socket
+import subprocess
+from selenium.common.exceptions import TimeoutException
 import shutil
 from PIL import ImageGrab
 from datetime import datetime
@@ -57,20 +60,108 @@ class NikeBOXAutomator:
         # DEV: open draft to review. PROD: set AUTO_SEND=true in .env to send.
         self.auto_send = os.getenv("AUTO_SEND", "false").strip().lower() == "true"
 
-        options = webdriver.ChromeOptions()
-        options.add_argument("--start-maximized")
-        options.add_experimental_option("prefs", {
-            "download.default_directory": self.base_path,
-            "download.prompt_for_download": False,
-            "download.directory_upgrade": True,
-            "safebrowsing.enabled": True,
-        })
+        # Automation Chrome: started once with a debug port + its own profile,
+        # then reused (still logged in) on every later run.
+        self.debug_port = int(os.getenv("CHROME_DEBUG_PORT", "9222"))
+        self.chrome_path = os.getenv("CHROME_PATH") or self._find_chrome()
+        self.chrome_profile = os.getenv("CHROME_PROFILE_DIR") or os.path.join(
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NikeBoxChromeProfile"
+        )
 
-        self.driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
+        self.driver = self._attach_or_launch_chrome()
         self.wait = WebDriverWait(self.driver, 20)
 
+    # ---- Chrome: reuse the open one, or launch a new one --------------------
+    @staticmethod
+    def _find_chrome():
+        candidates = [
+            os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), r"Google\Chrome\Application\chrome.exe"),
+            os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), r"Google\Chrome\Application\chrome.exe"),
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\Application\chrome.exe"),
+        ]
+        for path in candidates:
+            if path and os.path.isfile(path):
+                return path
+        raise RuntimeError("Could not find chrome.exe. Set CHROME_PATH in .env")
+
+    def _port_open(self):
+        try:
+            with socket.create_connection(("127.0.0.1", self.debug_port), timeout=1):
+                return True
+        except OSError:
+            return False
+
+    def _attach_or_launch_chrome(self):
+        if self._port_open():
+            print(f"Found open automation Chrome on port {self.debug_port}. Reusing it.")
+        else:
+            print("No automation Chrome open. Launching a new one...")
+            os.makedirs(self.chrome_profile, exist_ok=True)
+            subprocess.Popen([
+                self.chrome_path,
+                f"--remote-debugging-port={self.debug_port}",
+                f"--user-data-dir={self.chrome_profile}",
+                "--start-maximized",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ])
+            end = time.time() + 20
+            while not self._port_open():
+                if time.time() > end:
+                    raise RuntimeError("Chrome started but its debug port never opened.")
+                time.sleep(0.5)
+
+        options = webdriver.ChromeOptions()
+        options.add_experimental_option("debuggerAddress", f"127.0.0.1:{self.debug_port}")
+        driver = webdriver.Chrome(options=options)
+
+        # prefs can't be set when attaching, so point downloads at DOWNLOAD_DIR via CDP
+        os.makedirs(self.base_path, exist_ok=True)
+        try:
+            driver.execute_cdp_cmd("Browser.setDownloadBehavior",
+                                   {"behavior": "allow", "downloadPath": self.base_path})
+        except Exception:
+            driver.execute_cdp_cmd("Page.setDownloadBehavior",
+                                   {"behavior": "allow", "downloadPath": self.base_path})
+        return driver
+
+    def _is_logged_in(self):
+        """Open the shared folder and check whether Box shows files or a login page."""
+        self.driver.get(self.shared_url)
+        try:
+            WebDriverWait(self.driver, 20).until(
+                lambda d: "login" in d.current_url.lower()
+                or d.find_elements(By.XPATH, "//input[@type='password']")
+                or d.find_elements(By.XPATH, "//div[@role='row']")
+            )
+        except TimeoutException:
+            return False
+        if "login" in self.driver.current_url.lower():
+            return False
+        return bool(self.driver.find_elements(By.XPATH, "//div[@role='row']"))
+
+    def _release_browser(self):
+        """Close only our tab and detach. Chrome stays open and logged in for next run."""
+        try:
+            if len(self.driver.window_handles) > 1:
+                self.driver.close()
+        except Exception:
+            pass
+        try:
+            self.driver.service.stop()   # stops chromedriver, NOT the browser
+        except Exception:
+            pass
+
     def login(self):
-        print("Navigating to Nike BOX...")
+        # work in our own tab so we don't hijack whatever page is open
+        self.driver.switch_to.new_window("tab")
+
+        print("Checking Box session...")
+        if self._is_logged_in():
+            print("Already logged in. Skipping login.")
+            return
+
+        print("Not logged in. Navigating to Nike BOX login...")
         self.driver.get(
             "https://app.box.com/login?redirect_url=" + quote(self.shared_url, safe="")
         )
@@ -88,8 +179,34 @@ class NikeBOXAutomator:
         verify_btn = self.wait.until(EC.element_to_be_clickable((By.XPATH, "//button[@type='submit' or @textContent = 'Log in']")))
         verify_btn.click()
 
+        # Box may now ask for verification (new device / 2-step code).
+        # Give it a moment, then if the file list isn't there, wait for a human.
+        try:
+            WebDriverWait(self.driver, 15).until(
+                EC.presence_of_element_located((By.XPATH, "//div[@role='row']")))
+        except TimeoutException:
+            self._wait_for_manual_verification()
         print("Login completed.")
-        time.sleep(5)        
+
+    def _wait_for_manual_verification(self):
+        """Box wants a verification code. Pause until you finish it in the Chrome window.
+        Only needed once: the automation profile remembers the device afterwards."""
+        timeout = int(os.getenv("VERIFY_TIMEOUT", "300"))
+        print("\n" + "=" * 60)
+        print(" Box is asking for VERIFICATION.")
+        print(" Finish it in the Chrome window (enter the code).")
+        print(" If there is a 'trust this device / remember me' box, TICK IT")
+        print(" so future runs skip this step.")
+        print(f" Waiting up to {timeout // 60} min...")
+        print("=" * 60 + "\n")
+        WebDriverWait(self.driver, timeout, poll_frequency=2).until(
+            lambda d: d.find_elements(By.XPATH, "//div[@role='row']")
+        )
+        # make sure we end up on the shared folder, not Box's home page
+        if self.shared_url.split("?")[0] not in self.driver.current_url:
+            self.driver.get(self.shared_url)
+            self.wait.until(EC.presence_of_element_located((By.XPATH, "//div[@role='row']")))
+        print("Verification done.")
         
 
     def _wait_for_download(self, files_before, timeout=180):
@@ -361,8 +478,8 @@ class NikeBOXAutomator:
 
         finally:
             # input("Press Enter to close the browser...")
-            print("Closing browser...")
-            self.driver.quit()
+            print("Done with Box. Leaving Chrome open for next run...")
+            self._release_browser()
 
         # Step 5: screenshot the Import folder for the email
         shot_path = self.screenshot_import_folder()
