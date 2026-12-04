@@ -64,15 +64,16 @@ the **call chain** below does.
 __main__ (bottom of file — entry point)
 │
 ▼
-NikeBOXAutomator() → __init__ (paths, flags, open Chrome)
+NikeBOXAutomator() → __init__ (paths, flags, start a new Chrome)
 │
 ▼
 run()
 │
-├──► login() sign in to Box
+├──► login() sign in to Box (email, password), then wait 5 s
 │
 ├──► download_file()
 │ │
+│ ├─ clean_folders() → empty the download and import folders
 │ ├─ scan rows → collect "Today" / "Yesterday" files
 │ ├─ for each file:
 │ │ right-click → Download
@@ -80,27 +81,28 @@ run()
 │ │ rename → NAME_<updated>_<today>.xlsx
 │ │ └─ loop back for next file
 │ │
-│ ├─ copy_clean_copies() → import folder
-│ ├─ screenshot_import_folder() → returns shot_path
-│ └─ send_email(shot_path) → Outlook draft/send
+│ └─ copy_clean_copies() → import folder
 │
-└──► finally: wait for Enter, quit browser
+├──► finally: driver.quit() closes Chrome
+│
+├──► screenshot_import_folder() → returns shot_path
+└──► send_email(shot_path) → Outlook draft/send
 ```
 
 **Runtime order (what happens when):**
 
-1. `NikeBOXAutomator()` → `__init__` (paths, `auto_send` flag, launch Chrome)
+1. `NikeBOXAutomator()` → `__init__` (paths, `auto_send` flag, start a new Chrome)
 2. `run()`
 3. → `login()`
 4. → `download_file()`
 5. &nbsp;&nbsp;&nbsp;→ `copy_clean_copies()`
-6. &nbsp;&nbsp;&nbsp;→ `screenshot_import_folder()` (returns `shot_path`)
-7. &nbsp;&nbsp;&nbsp;→ `send_email(shot_path)`
-8. → `finally:` wait for Enter, then close the browser
+6. → `finally:` close the browser
+7. → `screenshot_import_folder()` (returns `shot_path`)
+8. → `send_email(shot_path)`
 
-> Note: `send_email` is written near the bottom of the file, but it runs in the
-> **middle** of the process — right after the screenshot — because that's where
-> `download_file()` calls it.
+> Note: the screenshot and the email run after the `finally:` block, so they
+> still happen when the Box part fails. The mail then shows whatever is in the
+> folder, which may be nothing.
 
 ---
 
@@ -111,7 +113,8 @@ run()
 - **Python 3.9+**
 - Python packages:
   - `selenium`
-  - `webdriver-manager` (auto-downloads the matching ChromeDriver)
+  - `webdriver-manager` (still imported by `main.py`; Selenium's own driver
+    manager now finds the matching ChromeDriver)
   - `python-dotenv`
   - `pyautogui` (captures the screenshot)
   - `pygetwindow` (finds the Explorer window so the shot is cropped to it)
@@ -176,12 +179,15 @@ scripts.
 python main.py
 ```
 
-A Chrome window opens and drives itself through login and the downloads. The
-terminal prints progress for each file (found → downloading → renamed →
-copied). Near the end it opens the import folder in Explorer, captures a
-screenshot, and either opens an Outlook draft (dev) or sends the mail
-(production). When it finishes it waits for you to **press Enter** before
-closing the browser, so you can review the result.
+A new Chrome window opens and drives itself through login and the downloads.
+The terminal prints progress for each file (found → downloading → renamed →
+copied). When the downloads are done, Chrome closes on its own. Then it opens
+the download folder in Explorer, captures a screenshot, and either opens an
+Outlook draft (dev) or sends the mail (production).
+
+Every run signs in to Box from scratch in a fresh Chrome. If Box asks for a
+verification code (for example from a new device), the script does not wait
+for it: login stops there and nothing is downloaded.
 
 ---
 
@@ -225,6 +231,8 @@ BOX Selenium For BOM/
 │  └─ Version3.py          Yesterday-only stopgap (the "Today" check commented out).
 │                          It traded one blind spot for the other; main.py now
 │                          handles both labels, which supersedes it.
+│  ├─ Version4.py          Today + Yesterday, fresh Chrome per run: the same
+│                          code main.py runs now.
 │  └─ __pycache__/         compiled bytecode (git-ignored)
 │
 ├─ .env                  ⚠️ Real credentials and paths. Git-ignored — never commit.

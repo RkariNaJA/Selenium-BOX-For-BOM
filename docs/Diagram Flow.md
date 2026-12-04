@@ -23,10 +23,10 @@ What runs where: FlowBOM.py runs main.py then adjustFile.py, each as its own Pyt
 ┌────────────────────────────────┐        ┌────────────────────────────────┐
 │ main.py  (NikeBOXAutomator)    │───────▶│ Box (app.box.com)              │
 │                                │Selenium│ BOX_SHARED_URL shared folder   │
-│ 1. Attach / launch Chrome      │◀───────│                                │
-│ 2. Log in to Box               │ .xlsx  │ Driven through Chrome          │
-│ 3. Download Today/Yesterday    │        │ debug port 127.0.0.1:9222      │
-│ 4. Copy clean files to IMPORT  │        │ profile NikeBoxChromeProfile   │
+│ 1. Launch a new Chrome         │◀───────│                                │
+│ 2. Log in to Box               │ .xlsx  │ Driven through a fresh Chrome  │
+│ 3. Download Today/Yesterday    │        │ each run, closed when done     │
+│ 4. Copy clean files to IMPORT  │        │                                │
 │ 5. Screenshot DOWNLOAD_DIR     │        └────────────────────────────────┘
 │ 6. Outlook mail (draft/send)   │
 └───────────────┬────────────────┘
@@ -44,7 +44,7 @@ What runs where: FlowBOM.py runs main.py then adjustFile.py, each as its own Pyt
 
 ## 2. main.py: Chrome and Box login
 
-How main.py gets a logged-in Box session, reusing the automation Chrome when it is already open.
+How main.py gets a logged-in Box session. Every run starts a new Chrome and signs in from scratch.
 
 ```text
 ┌──────────────────────────────────────────────┐
@@ -54,32 +54,29 @@ How main.py gets a logged-in Box session, reusing the automation Chrome when it 
 │  BOX_SHARED_URL, DOWNLOAD_DIR, IMPORT_DIR,   │
 │  SCREENSHOT_DIR, AUTO_SEND                   │
 └──────────────────────┬───────────────────────┘
-                       │ _attach_or_launch_chrome()
+                       │ webdriver.Chrome(options)
                        ▼
 ┌──────────────────────────────────────────────┐
-│ Chrome on 127.0.0.1:CHROME_DEBUG_PORT (9222) │
+│ New Chrome window (Selenium)                 │
 │                                              │
-│ 1. Port open? -> reuse that Chrome           │
-│ 2. Not open?  -> start chrome.exe with       │
-│    --remote-debugging-port, --user-data-dir  │
-│    (CHROME_PROFILE_DIR), wait up to 20 s     │
-│ 3. Attach Selenium via debuggerAddress       │
-│ 4. CDP setDownloadBehavior -> DOWNLOAD_DIR   │
+│ 1. --start-maximized                         │
+│ 2. prefs: download.default_directory =       │
+│    DOWNLOAD_DIR, no download prompt          │
+│ 3. Selenium Manager finds chromedriver       │
 └──────────────────────┬───────────────────────┘
                        │ login()
                        ▼
 ┌──────────────────────────────────────────────┐        ┌────────────────────────────┐
-│ login()  - new tab, then _is_logged_in()     │───────▶│ app.box.com                │
+│ login()                                      │───────▶│ app.box.com                │
 │                                              │ HTTPS  │                            │
-│ 1. Open BOX_SHARED_URL, wait up to 20 s      │◀───────│ Login + verification       │
-│ 2. File rows (div[role=row]) shown?          │        │ Profile remembers the      │
-│    -> already logged in, skip to download    │        │ device for next runs       │
-│ 3. Login page? -> app.box.com/login,         │        └────────────────────────────┘
-│    type email, Next, password, Log in        │
-│ 4. No file rows after 15 s? -> wait for a    │
-│    person to enter the Box code in Chrome    │
-│    (VERIFY_TIMEOUT, default 300 s)           │
-│ 5. Back on BOX_SHARED_URL -> logged in       │
+│ 1. Open app.box.com/login with redirect_url  │◀───────│ Login page                 │
+│    = BOX_SHARED_URL                          │        │ then the shared folder     │
+│ 2. Type email, Next                          │        └────────────────────────────┘
+│ 3. Type password, Log in                     │
+│ 4. Wait 5 s (run() waits 5 s more)           │
+│                                              │
+│ No wait for a Box verification code: if Box  │
+│ asks for one, the download step fails.       │
 └──────────────────────┬───────────────────────┘
                        │ download_file()
                        ▼
@@ -138,10 +135,10 @@ After Box is done (even if it failed), main.py screenshots the download folder a
 
 ```text
 ┌──────────────────────────────────────────────┐
-│ _release_browser()  (always, in finally)     │
+│ driver.quit()  (always, in finally)          │
 │                                              │
-│ Close our tab, stop chromedriver.            │
-│ Chrome stays open and logged in.             │
+│ Close Chrome and stop chromedriver.          │
+│ The next run starts a new Chrome.            │
 └──────────────────────┬───────────────────────┘
                        │
                        ▼
@@ -181,7 +178,7 @@ Turns the five downloaded workbooks into BOM1..BOM5.xlsx and runs the SSIS impor
 │ HIT_HO_2027.xlsx  -> BOM2.xlsx               │
 │ HIT_SP_2027.xlsx  -> BOM3.xlsx               │
 │ HIT_SU_2027.xlsx  -> BOM4.xlsx               │
-│ HIT_HO_2026.xlsx  -> BOM5.xlsx               │
+│ HIT_SP_2028.xlsx  -> BOM5.xlsx               │
 └──────────────────────┬───────────────────────┘
                        │ adjustFile(), each job
                        ▼
