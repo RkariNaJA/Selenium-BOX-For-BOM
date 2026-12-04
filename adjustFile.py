@@ -32,7 +32,7 @@ class NikeBoxAdjustFile:
         ("HIT_HO_2027.xlsx", "BOM2.xlsx"),
         ("HIT_SP_2027.xlsx", "BOM3.xlsx"),
         ("HIT_SU_2027.xlsx", "BOM4.xlsx"),
-        ("HIT_HO_2026.xlsx", "BOM5.xlsx"),
+        ("HIT_SP_2028.xlsx", "BOM5.xlsx"),
     ]
 
     # Exact DeleteColumn sequence: (column letter, times). Each delete removes
