@@ -26,7 +26,7 @@ What runs where: FlowBOM.py runs main.py then adjustFile.py, each as its own Pyt
 │ 1. Launch a new Chrome         │◀───────│                                │
 │ 2. Log in to Box               │ .xlsx  │ Driven through a fresh Chrome  │
 │ 3. Download Today/Yesterday    │        │ each run, closed when done     │
-│ 4. Copy clean files to IMPORT  │        │                                │
+│ 4. Copy to IMPORT, drop dupes  │        │                                │
 │ 5. Screenshot DOWNLOAD_DIR     │        └────────────────────────────────┘
 │ 6. Outlook mail (draft/send)   │
 └───────────────┬────────────────┘
@@ -126,6 +126,17 @@ Which files are downloaded, how they are renamed, and what lands in IMPORT_DIR.
 │                                                │
 │ Undated copy of each file (shutil.copy2):      │
 │  HIT_FA_2027.xlsx, HIT_HO_2027.xlsx, ...       │
+└───────────────────────┬────────────────────────┘
+                        │ remove_duplicate_rows() per file
+                        ▼
+┌────────────────────────────────────────────────┐
+│ Duplicate check (import copy only)             │
+│                                                │
+│ Row with every cell equal to an earlier row    │
+│  -> delete it, keep the first copy             │
+│ Print each one: row N = row M BOM_ITM_ID ...   │
+│ No duplicates -> file is not re-saved          │
+│ DOWNLOAD_DIR dated copy is never changed       │
 └────────────────────────────────────────────────┘
 ```
 

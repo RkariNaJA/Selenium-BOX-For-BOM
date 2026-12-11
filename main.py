@@ -23,6 +23,7 @@ from datetime import datetime
 from datetime import datetime, timedelta
 from urllib.parse import quote
 from dotenv import load_dotenv
+import openpyxl
 
 
 load_dotenv()
@@ -37,6 +38,60 @@ def require_env(name):
             f"Copy .env.example to .env and fill it in."
         )
     return value
+
+
+def remove_duplicate_rows(path, sheet_name="Sheet1"):
+    """Delete rows whose every cell matches an earlier row, keep the first copy,
+    and print what was removed. Returns the number of rows removed.
+
+    Only a full-row match counts: rows sharing BOM_ITM_ID + STYLE_CW_CD are
+    normal (one row per item color), so a key-based check would delete real data."""
+    name = os.path.basename(path)
+    wb = openpyxl.load_workbook(path)
+    ws = wb[sheet_name] if sheet_name in wb.sheetnames else wb.active
+
+    header = [c.value for c in ws[1]]
+    id_col = header.index("BOM_ITM_ID") if "BOM_ITM_ID" in header else None
+    cw_col = header.index("STYLE_CW_CD") if "STYLE_CW_CD" in header else None
+
+    first_seen = {}   # row values -> Excel row number of the first copy
+    dupes = []        # (duplicate row number, first copy row number, values)
+    for r, values in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if all(v is None for v in values):
+            continue                      # blank rows are not data
+        if values in first_seen:
+            dupes.append((r, first_seen[values], values))
+        else:
+            first_seen[values] = r
+
+    if not dupes:
+        print(f"  ✓ No duplicate rows in {name}")
+        return 0
+
+    print(f"  ! {name}: removing {len(dupes)} duplicate row(s)")
+    for r, first, values in dupes:
+        detail = ""
+        if id_col is not None:
+            detail = f" BOM_ITM_ID {values[id_col]}"
+            if cw_col is not None:
+                detail += f" / STYLE_CW_CD {values[cw_col]}"
+        print(f"      row {r} = row {first}{detail}")
+
+    # delete bottom-up, a run of neighbouring rows at a time, so the row
+    # numbers still to delete do not shift
+    rows = sorted((r for r, _, _ in dupes), reverse=True)
+    i = 0
+    while i < len(rows):
+        end = start = rows[i]
+        while i + 1 < len(rows) and rows[i + 1] == start - 1:
+            i += 1
+            start = rows[i]
+        ws.delete_rows(start, end - start + 1)
+        i += 1
+
+    wb.save(path)
+    print(f"  ✓ Saved {name} without duplicates")
+    return len(dupes)
 
 
 class NikeBOXAutomator:
@@ -246,6 +301,14 @@ class NikeBOXAutomator:
                 print(f"  ✓ Copied → {clean_name}")
             except Exception as e:
                 print(f"  ✗ Failed to copy {clean_name}: {e}")
+                continue
+
+            # Step 4b: drop duplicate rows from the import copy only — the dated
+            # copy in the download folder stays exactly as it came from Box
+            try:
+                remove_duplicate_rows(dest_file)
+            except Exception as e:
+                print(f"  ✗ Duplicate check failed on {clean_name}: {e}")
 
     def screenshot_import_folder(self):
         """Open the download folder in Explorer and save a screenshot for emailing."""

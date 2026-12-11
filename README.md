@@ -37,6 +37,9 @@ The script does the same steps, in the same order, and refuses to guess:
 - **Two copies, two jobs** — the original is date-stamped for the archive
   (`HIT_SU_2027_YYYYMMDD_YYYYMMDD.xlsx`), and a clean, undated copy goes to the import folder,
   because that's the exact name the BOM import expects.
+- **Duplicate rows are dropped before the import.** Nike's files sometimes list the same row twice
+  (every cell identical). The import copy keeps the first one and the run prints which rows it
+  removed; the dated archive copy is left exactly as Box sent it.
 - **The proof mail is real** — the screenshot is cropped to the actual Explorer window showing the
   import folder, embedded inline in the mail body.
 - **Nothing sensitive is in the code.** Credentials, the Box shared link and every path live in
@@ -55,7 +58,7 @@ The script does the same steps, in the same order, and refuses to guess:
 | 2 | Scan the file list | keeps every `.xlsx` row marked *Today* or *Yesterday* |
 | 3 | Download each one | right-click → Download, one at a time, waiting for each to finish |
 | 4 | Date-stamp the original | `NAME_<box-updated-date>_<run-date>.xlsx` |
-| 5 | Copy a clean copy | undated, original name, into the import folder |
+| 5 | Copy a clean copy | undated, original name, into the import folder, then delete rows that are exact copies of an earlier row (the dated copy is not touched) |
 | 6 | Reshape + load | `adjustFile.py` drops the unused columns, builds `SEASON_U`, then runs the `IMPORT_BOMNIKE` SSIS package through `dtexec.exe` |
 | 7 | Screenshot + email | captures the import-folder window and mails it inline through Outlook |
 
@@ -87,7 +90,7 @@ shared Box folder — and an **unlocked desktop session**, because step 6 captur
 | | |
 |---|---|
 | **Orchestrator** | [`FlowBOM.py`](FlowBOM.py) — runs each script in `FLOWBOM_SCRIPTS` as a subprocess, times every step, writes a run log, and prints a SUCCESS/FAILED tally |
-| **Step 1** | [`main.py`](main.py) — `NikeBOXAutomator`: `login` → `download_file` → `copy_clean_copies` → `screenshot_import_folder` → `send_email` |
+| **Step 1** | [`main.py`](main.py) — `NikeBOXAutomator`: `login` → `download_file` → `copy_clean_copies` (+ `remove_duplicate_rows`) → `screenshot_import_folder` → `send_email` |
 | **Step 2** | [`adjustFile.py`](adjustFile.py) — `NikeBoxAdjustFile`: `adjustFile`, `_build_season_column`, `_last_contiguous_row`, `runImport` (dtexec) |
 | **Archived** | `Version/` — earlier snapshots kept for reference; none of them run |
 

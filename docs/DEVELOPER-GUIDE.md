@@ -34,7 +34,11 @@ import directory, and sending the confirmation email.
    `HIT_SU_2027.xlsx` → `HIT_SU_2027_YYYYMMDD_YYYYMMDD.xlsx`.
 5. **Copy a clean (undated) copy** of each file to the final import folder,
    keeping the original name (`HIT_SU_2027.xlsx`) — this is what the BOM
-   import expects.
+   import expects. Then **remove duplicate rows** from that import copy
+   (`remove_duplicate_rows()`): a row whose every cell matches an earlier row
+   is deleted, the first copy is kept, and each removed row is printed
+   (`row 58082 = row 58081 BOM_ITM_ID … / STYLE_CW_CD …`). The date-stamped
+   copy in the download folder is left exactly as Box sent it.
 6. **Screenshot the import folder** by opening it in File Explorer, bringing
    that window to the front, and capturing **just that window** (cropped to its
    exact position and size), saving a dated PNG
@@ -82,6 +86,7 @@ run()
 │ │ └─ loop back for next file
 │ │
 │ └─ copy_clean_copies() → import folder
+│     └─ remove_duplicate_rows() on each import copy
 │
 ├──► finally: driver.quit() closes Chrome
 │
@@ -95,7 +100,7 @@ run()
 2. `run()`
 3. → `login()`
 4. → `download_file()`
-5. &nbsp;&nbsp;&nbsp;→ `copy_clean_copies()`
+5. &nbsp;&nbsp;&nbsp;→ `copy_clean_copies()` → `remove_duplicate_rows()` per file
 6. → `finally:` close the browser
 7. → `screenshot_import_folder()` (returns `shot_path`)
 8. → `send_email(shot_path)`
@@ -181,7 +186,7 @@ python main.py
 
 A new Chrome window opens and drives itself through login and the downloads.
 The terminal prints progress for each file (found → downloading → renamed →
-copied). When the downloads are done, Chrome closes on its own. Then it opens
+copied → duplicate check). When the downloads are done, Chrome closes on its own. Then it opens
 the download folder in Explorer, captures a screenshot, and either opens an
 Outlook draft (dev) or sends the mail (production).
 
@@ -206,6 +211,8 @@ BOX Selenium For BOM/
 │                          Windows code page.
 │
 ├─ main.py               Step 1 — download from Box, then email
+│                          remove_duplicate_rows()      deletes full-row duplicates from an
+│                                                       import copy (called by copy_clean_copies)
 │                          class NikeBOXAutomator:
 │                            login()                    Chrome + Selenium into the shared Box link
 │                            clean_folders()            clears the download/import folders first
@@ -256,7 +263,7 @@ BOX Selenium For BOM/
 | Path               | Set by | What lands there                                     |
 | ------------------ | ------ | ---------------------------------------------------- |
 | `DOWNLOAD_DIR`     | `.env` | Raw downloads from Box, then the date-stamped copies |
-| `IMPORT_DIR`       | `.env` | The undated clean copies the BOM system picks up     |
+| `IMPORT_DIR`       | `.env` | The undated copies the BOM system picks up, duplicate rows removed |
 | `SCREENSHOT_DIR`   | `.env` | The cropped folder screenshot that gets emailed      |
 | `FLOWBOM_LOG_FILE` | `.env` | Per-run log from the orchestrator                    |
 
@@ -275,6 +282,17 @@ BOX Selenium For BOM/
   verified complete before the next starts, so a slow file won't get truncated.
 - **Re-running the same day** is safe: a date-stamped file that already exists
   is removed and re-created, and the clean copy is overwritten.
+- **Duplicates mean the whole row matches.** `remove_duplicate_rows()` only
+  deletes a row when all its cells equal an earlier row. It does not use a
+  key such as `BOM_ITM_ID` + `STYLE_CW_CD`: one BOM item has one row per
+  color, so thousands of rows share that key and are real data. In the
+  Nov 2026 files each workbook had 10 duplicates, all style HM9058 (sewing
+  thread, every colorway listed twice) — that comes from Nike's file on Box.
+- **The duplicate check is slow on big files.** It loads and re-saves each
+  workbook with openpyxl: about 80 s for the 11 MB HIT_HO file, more for the
+  25 MB SP/SU files. A file with no duplicates is not re-saved. If the check
+  fails on a file it prints `✗ Duplicate check failed…` and moves on, so that
+  file goes to the import with its duplicates.
 - **"Today" / "Yesterday" are Box's own labels**, based on Box's timezone/clock
   — that's why the Monday-morning run works.
 - **The two dates in a filename can differ.** A file updated yesterday is saved
