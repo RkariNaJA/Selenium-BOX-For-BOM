@@ -22,6 +22,33 @@ def require_env(name):
     return value
 
 
+def _remove_duplicate_rows(path, sheet_name="Sheet1"):
+    """Remove full-row duplicates from the workbook at *path* (in-place)."""
+    wb = openpyxl.load_workbook(path)
+    ws = wb[sheet_name] if sheet_name in wb.sheetnames else wb.active
+
+    first_seen = {}
+    dupes = []
+    for r, values in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if all(v is None for v in values):
+            continue
+        key = tuple(str(v) if isinstance(v, list) else v for v in values)
+        if key in first_seen:
+            dupes.append(r)
+        else:
+            first_seen[key] = r
+
+    if not dupes:
+        print(f"  ✓ No duplicate rows in {os.path.basename(path)}")
+        return
+
+    print(f"  ! {os.path.basename(path)}: removing {len(dupes)} duplicate row(s): {dupes}")
+    for r in sorted(dupes, reverse=True):
+        ws.delete_rows(r, 1)
+    wb.save(path)
+    print(f"  ✓ Saved without duplicates")
+
+
 class NikeBoxAdjustFile:
     # ---- config that mirrors the Power Automate flow ----------------------
     SHEET_NAME = "Sheet1"
@@ -100,6 +127,13 @@ class NikeBoxAdjustFile:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             wb.save(dst)
             print(f"  saved: {dst}")
+
+            # Duplicate rows that differ only in deleted columns become identical
+            # after column removal — catch them here on the final output file.
+            try:
+                _remove_duplicate_rows(dst, sheet_name=self.SHEET_NAME)
+            except Exception as e:
+                print(f"  ✗ Duplicate check failed on {dst_name}: {e}")
 
     def runImport(self):
         """Run the SSIS package IMPORT_BOMNIKE that loads the BOM files into the DB."""
