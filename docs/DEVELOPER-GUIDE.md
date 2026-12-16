@@ -68,12 +68,13 @@ the **call chain** below does.
 __main__ (bottom of file — entry point)
 │
 ▼
-NikeBOXAutomator() → __init__ (paths, flags, start a new Chrome)
+NikeBOXAutomator() → __init__ (paths, flags, start Chrome on the saved profile)
 │
 ▼
 run()
 │
-├──► login() sign in to Box (email, password), then wait 5 s
+├──► login() reuse the saved session, or sign in (email, password,
+│                wait for a verification code if Box asks), then wait 5 s
 │
 ├──► download_file()
 │ │
@@ -96,7 +97,7 @@ run()
 
 **Runtime order (what happens when):**
 
-1. `NikeBOXAutomator()` → `__init__` (paths, `auto_send` flag, start a new Chrome)
+1. `NikeBOXAutomator()` → `__init__` (paths, `auto_send` flag, start Chrome on the saved profile)
 2. `run()`
 3. → `login()`
 4. → `download_file()`
@@ -190,9 +191,15 @@ copied → duplicate check). When the downloads are done, Chrome closes on its o
 the download folder in Explorer, captures a screenshot, and either opens an
 Outlook draft (dev) or sends the mail (production).
 
-Every run signs in to Box from scratch in a fresh Chrome. If Box asks for a
-verification code (for example from a new device), the script does not wait
-for it: login stops there and nothing is downloaded.
+Each run starts a fresh Chrome on a profile the script keeps between runs
+(`%LOCALAPPDATA%\NikeBoxChromeProfile`, or `CHROME_PROFILE_DIR` in `.env`).
+Chrome 136+ blocks automation on your everyday Chrome profile, so the script
+can't share it and uses its own. On the first run Box asks for the email,
+password and a verification code: the script fills in the email and password,
+then waits up to `VERIFY_TIMEOUT` seconds (default 300) for you to type the
+code in the Chrome window. Tick "trust this device" if Box offers it. Later
+runs find the saved session and skip the login entirely. Close any Chrome
+window left open on that profile before a run, or Chrome refuses to start.
 
 ---
 

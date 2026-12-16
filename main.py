@@ -17,6 +17,7 @@ import pygetwindow  as gw
 import win32com.client as win32
 import os
 import glob
+from selenium.common.exceptions import TimeoutException
 import shutil
 from PIL import ImageGrab
 from datetime import datetime
@@ -112,7 +113,18 @@ class NikeBOXAutomator:
         # DEV: open draft to review. PROD: set AUTO_SEND=true in .env to send.
         self.auto_send = os.getenv("AUTO_SEND", "false").strip().lower() == "true"
 
+        # Chrome profile kept between runs, so Box remembers the login and the
+        # verified device. (Chrome 136+ refuses automation on your everyday
+        # profile, so the script needs its own.) Close any Chrome window still
+        # using this folder before a run, or Chrome will refuse to start.
+        self.chrome_profile = os.getenv("CHROME_PROFILE_DIR") or os.path.join(
+            os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NikeBoxChromeProfile"
+        )
+        os.makedirs(self.chrome_profile, exist_ok=True)
+
         options = webdriver.ChromeOptions()
+        options.add_argument(f"--user-data-dir={self.chrome_profile}")
+        options.add_argument("--profile-directory=Default")
         options.add_argument("--start-maximized")
         options.add_experimental_option("prefs", {
             "download.default_directory": self.base_path,
@@ -125,8 +137,48 @@ class NikeBOXAutomator:
         self.driver = webdriver.Chrome(options=options)
         self.wait = WebDriverWait(self.driver, 20)
 
+    def _is_logged_in(self):
+        """Open the shared folder and check whether Box shows files or a login page."""
+        self.driver.get(self.shared_url)
+        try:
+            WebDriverWait(self.driver, 20).until(
+                lambda d: "login" in d.current_url.lower()
+                or d.find_elements(By.XPATH, "//input[@type='password']")
+                or d.find_elements(By.XPATH, "//div[@role='row']")
+            )
+        except TimeoutException:
+            return False
+        if "login" in self.driver.current_url.lower():
+            return False
+        return bool(self.driver.find_elements(By.XPATH, "//div[@role='row']"))
+
+    def _wait_for_manual_verification(self):
+        """Box wants a verification code. Pause until it is entered in the Chrome window.
+        Only needed once: the saved profile remembers the device afterwards."""
+        timeout = int(os.getenv("VERIFY_TIMEOUT", "300"))
+        print("\n" + "=" * 60)
+        print(" Box is asking for VERIFICATION.")
+        print(" Enter the code in the Chrome window.")
+        print(" If there is a 'trust this device / remember me' box, TICK IT")
+        print(" so future runs skip this step.")
+        print(f" Waiting up to {timeout // 60} min...")
+        print("=" * 60 + "\n")
+        WebDriverWait(self.driver, timeout, poll_frequency=2).until(
+            lambda d: d.find_elements(By.XPATH, "//div[@role='row']")
+        )
+        # make sure we end up on the shared folder, not Box's home page
+        if self.shared_url.split("?")[0] not in self.driver.current_url:
+            self.driver.get(self.shared_url)
+            self.wait.until(EC.presence_of_element_located((By.XPATH, "//div[@role='row']")))
+        print("Verification done.")
+
     def login(self):
-        print("Navigating to Nike BOX...")
+        print("Checking Box session...")
+        if self._is_logged_in():
+            print("Already logged in (saved Chrome profile). Skipping login.")
+            return
+
+        print("Not logged in. Navigating to Nike BOX login...")
         self.driver.get(
             "https://app.box.com/login?redirect_url=" + quote(self.shared_url, safe="")
         )
@@ -144,8 +196,15 @@ class NikeBOXAutomator:
         verify_btn = self.wait.until(EC.element_to_be_clickable((By.XPATH, "//button[@type='submit' or @textContent = 'Log in']")))
         verify_btn.click()
 
+        # Box may now ask for a verification code (new device / 2-step).
+        # If the file list doesn't show up soon, wait for a human to enter it.
+        try:
+            WebDriverWait(self.driver, 15).until(
+                EC.presence_of_element_located((By.XPATH, "//div[@role='row']")))
+        except TimeoutException:
+            self._wait_for_manual_verification()
         print("Login completed.")
-        time.sleep(5)        
+        time.sleep(5)
         
 
     def _wait_for_download(self, files_before, timeout=180):
