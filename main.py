@@ -354,6 +354,16 @@ class NikeBOXAutomator:
         print(f"\nCopying {len(renamed_files)} file(s) to {self.dest_path} (date removed)...")
 
         for dated_path, clean_name in renamed_files:
+            # Step 4a: drop duplicate rows from the dated download itself — other
+            # jobs load the download folder, so it must be clean too. The import
+            # copy is then made from the cleaned file.
+            source_clean = True
+            try:
+                remove_duplicate_rows(dated_path)
+            except Exception as e:
+                source_clean = False
+                print(f"  ✗ Duplicate check failed on {os.path.basename(dated_path)}: {e}")
+
             try:
                 dest_file = os.path.join(self.dest_path, clean_name)
                 shutil.copy2(dated_path, dest_file)   # copy2 preserves timestamps
@@ -362,12 +372,12 @@ class NikeBOXAutomator:
                 print(f"  ✗ Failed to copy {clean_name}: {e}")
                 continue
 
-            # Step 4b: drop duplicate rows from the import copy only — the dated
-            # copy in the download folder stays exactly as it came from Box
-            try:
-                remove_duplicate_rows(dest_file)
-            except Exception as e:
-                print(f"  ✗ Duplicate check failed on {clean_name}: {e}")
+            # Step 4b: if the download could not be cleaned, clean the import copy
+            if not source_clean:
+                try:
+                    remove_duplicate_rows(dest_file)
+                except Exception as e:
+                    print(f"  ✗ Duplicate check failed on {clean_name}: {e}")
 
     def screenshot_import_folder(self):
         """Open the download folder in Explorer and save a screenshot for emailing."""

@@ -32,13 +32,15 @@ import directory, and sending the confirmation email.
    `.crdownload` / `.tmp` temp files and a stable file size).
 4. **Date-stamp the original** in the download folder, e.g.
    `HIT_SU_2027.xlsx` → `HIT_SU_2027_YYYYMMDD_YYYYMMDD.xlsx`.
-5. **Copy a clean (undated) copy** of each file to the final import folder,
-   keeping the original name (`HIT_SU_2027.xlsx`) — this is what the BOM
-   import expects. Then **remove duplicate rows** from that import copy
+5. **Remove duplicate rows** from the date-stamped file
    (`remove_duplicate_rows()`): a row whose every cell matches an earlier row
    is deleted, the first copy is kept, and each removed row is printed
-   (`row 58082 = row 58081 BOM_ITM_ID … / STYLE_CW_CD …`). The date-stamped
-   copy in the download folder is left exactly as Box sent it.
+   (`row 58082 = row 58081 BOM_ITM_ID … / STYLE_CW_CD …`). The download folder
+   is cleaned too because other jobs (e.g. the one that fills
+   `MASTER_EXCELBOM`) load it. Then **copy a clean (undated) copy** of each
+   file to the final import folder, keeping the original name
+   (`HIT_SU_2027.xlsx`) — this is what the BOM import expects. If the
+   duplicate check fails on the dated file, the import copy is checked instead.
 6. **Screenshot the import folder** by opening it in File Explorer, bringing
    that window to the front, and capturing **just that window** (cropped to its
    exact position and size), saving a dated PNG
@@ -87,7 +89,7 @@ run()
 │ │ └─ loop back for next file
 │ │
 │ └─ copy_clean_copies() → import folder
-│     └─ remove_duplicate_rows() on each import copy
+│     └─ remove_duplicate_rows() on each dated file, then copy
 │
 ├──► finally: driver.quit() closes Chrome
 │
@@ -218,8 +220,8 @@ BOX Selenium For BOM/
 │                          Windows code page.
 │
 ├─ main.py               Step 1 — download from Box, then email
-│                          remove_duplicate_rows()      deletes full-row duplicates from an
-│                                                       import copy (called by copy_clean_copies)
+│                          remove_duplicate_rows()      deletes full-row duplicates from a
+│                                                       dated download (called by copy_clean_copies)
 │                          class NikeBOXAutomator:
 │                            login()                    Chrome + Selenium into the shared Box link
 │                            clean_folders()            clears the download/import folders first
@@ -269,7 +271,7 @@ BOX Selenium For BOM/
 
 | Path               | Set by | What lands there                                     |
 | ------------------ | ------ | ---------------------------------------------------- |
-| `DOWNLOAD_DIR`     | `.env` | Raw downloads from Box, then the date-stamped copies |
+| `DOWNLOAD_DIR`     | `.env` | Raw downloads from Box, then the date-stamped copies, duplicate rows removed |
 | `IMPORT_DIR`       | `.env` | The undated copies the BOM system picks up, duplicate rows removed |
 | `SCREENSHOT_DIR`   | `.env` | The cropped folder screenshot that gets emailed      |
 | `FLOWBOM_LOG_FILE` | `.env` | Per-run log from the orchestrator                    |
@@ -298,8 +300,9 @@ BOX Selenium For BOM/
 - **The duplicate check is slow on big files.** It loads and re-saves each
   workbook with openpyxl: about 80 s for the 11 MB HIT_HO file, more for the
   25 MB SP/SU files. A file with no duplicates is not re-saved. If the check
-  fails on a file it prints `✗ Duplicate check failed…` and moves on, so that
-  file goes to the import with its duplicates.
+  fails on a dated file it prints `✗ Duplicate check failed…` and checks the
+  import copy instead; if that fails too, the file goes to the import with
+  its duplicates.
 - **"Today" / "Yesterday" are Box's own labels**, based on Box's timezone/clock
   — that's why the Monday-morning run works.
 - **The two dates in a filename can differ.** A file updated yesterday is saved

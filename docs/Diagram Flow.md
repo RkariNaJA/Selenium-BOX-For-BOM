@@ -119,24 +119,24 @@ Which files are downloaded, how they are renamed, and what lands in IMPORT_DIR.
 │    <day> = today or yesterday (YYYYMMDD)       │
 │ 5. Error? -> Esc, go to the next file          │
 └───────────────────────┬────────────────────────┘
-                        │ copy_clean_copies()
+                        │ copy_clean_copies() -> remove_duplicate_rows()
                         ▼
 ┌────────────────────────────────────────────────┐
-│ IMPORT_DIR                                     │
-│                                                │
-│ Undated copy of each file (shutil.copy2):      │
-│  HIT_FA_2027.xlsx, HIT_HO_2027.xlsx, ...       │
-└───────────────────────┬────────────────────────┘
-                        │ remove_duplicate_rows() per file
-                        ▼
-┌────────────────────────────────────────────────┐
-│ Duplicate check (import copy only)             │
+│ Duplicate check (dated file in DOWNLOAD_DIR)   │
 │                                                │
 │ Row with every cell equal to an earlier row    │
 │  -> delete it, keep the first copy             │
 │ Print each one: row N = row M BOM_ITM_ID ...   │
 │ No duplicates -> file is not re-saved          │
-│ DOWNLOAD_DIR dated copy is never changed       │
+│ Check failed -> clean the import copy instead  │
+└───────────────────────┬────────────────────────┘
+                        │ shutil.copy2
+                        ▼
+┌────────────────────────────────────────────────┐
+│ IMPORT_DIR                                     │
+│                                                │
+│ Undated copy of each cleaned file:             │
+│  HIT_FA_2027.xlsx, HIT_HO_2027.xlsx, ...       │
 └────────────────────────────────────────────────┘
 ```
 
