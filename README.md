@@ -34,7 +34,7 @@ The script does the same steps, in the same order, and refuses to guess:
 - **Only files Box itself marks "Today" or "Yesterday"** are picked up — nothing older is touched.
 - **Each download is verified complete** (it watches for `.crdownload`/`.tmp` and a stable file
   size) before the next one starts, so a slow file can't arrive truncated.
-- **Two copies, two jobs** — the original is date-stamped for the archive
+- **Two copies, two jobs** — the original is date-stamped in the download folder
   (`HIT_SU_2027_YYYYMMDD_YYYYMMDD.xlsx`), and a clean, undated copy goes to the import folder,
   because that's the exact name the BOM import expects.
 - **Duplicate rows are dropped before the import.** Nike's files sometimes list the same row twice
@@ -59,8 +59,8 @@ The script does the same steps, in the same order, and refuses to guess:
 | 2 | Scan the file list | keeps every `.xlsx` row marked *Today* or *Yesterday* |
 | 3 | Download each one | right-click → Download, one at a time, waiting for each to finish |
 | 4 | Date-stamp the original | `NAME_<box-updated-date>_<run-date>.xlsx` |
-| 5 | Copy a clean copy | undated, original name, into the import folder, then delete rows that are exact copies of an earlier row (the dated copy is not touched) |
-| 6 | Reshape + load | `adjustFile.py` drops the unused columns, builds `SEASON_U`, then runs the `IMPORT_BOMNIKE` SSIS package through `dtexec.exe` |
+| 5 | Clean + copy | delete rows that are exact copies of an earlier row from the dated file, then copy it undated, original name, into the import folder |
+| 6 | Reshape + load | `adjustFile.py` drops the unused columns, builds `SEASON_U`, deletes rows that became exact copies once those columns were gone, then runs the `IMPORT_BOMNIKE` SSIS package through `dtexec.exe` |
 | 7 | Screenshot + email | captures the import-folder window and mails it inline through Outlook |
 
 If nothing was updated today or yesterday it says so and exits without downloading anything.

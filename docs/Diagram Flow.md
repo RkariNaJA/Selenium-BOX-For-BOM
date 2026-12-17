@@ -26,7 +26,7 @@ What runs where: FlowBOM.py runs main.py then adjustFile.py, each as its own Pyt
 │ 1. Launch a new Chrome         │◀───────│                                │
 │ 2. Log in to Box               │ .xlsx  │ Driven through a fresh Chrome  │
 │ 3. Download Today/Yesterday    │        │ each run, closed when done     │
-│ 4. Copy to IMPORT, drop dupes  │        │                                │
+│ 4. Drop dupes, copy to IMPORT  │        │                                │
 │ 5. Screenshot DOWNLOAD_DIR     │        └────────────────────────────────┘
 │ 6. Outlook mail (draft/send)   │
 └───────────────┬────────────────┘
@@ -202,14 +202,16 @@ Turns the five downloaded workbooks into BOM1..BOM5.xlsx and runs the SSIS impor
 │ 3. AA1 = 'SEASON_U'                          │
 │ 4. AA2..last F row = F & RIGHT(G, 2)         │
 │ 5. Save BOM_BASE_DIR/BOMn.xlsx               │
+│ 6. Delete rows now identical to an earlier   │
+│    row (they differed only in deleted cols)  │
 └──────────────────────┬───────────────────────┘
                        │ runImport()
                        ▼
 ┌──────────────────────────────────────────────┐        ┌──────────────────────────┐
 │ dtexec /f SSIS_PACKAGE_PATH                  │───────▶│ SQL Server database      │
 │                                              │  SSIS  │                          │
-│ Package IMPORT_BOMNIKE loads                 │        │ BOM tables loaded        │
-│ BOM1..BOM5.xlsx into the database.           │        │ by the package           │
+│ Package IMPORT_BOMNIKE loads                 │        │ HIT_BOMNIKE: emptied,    │
+│ BOM1..BOM5.xlsx into the database.           │        │ then reloaded            │
 │ Non-zero exit -> adjustFile.py fails         │        └──────────────────────────┘
 └──────────────────────────────────────────────┘
 ```

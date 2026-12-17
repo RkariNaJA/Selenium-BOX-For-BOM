@@ -229,11 +229,14 @@ BOX Selenium For BOM/
 │                                                       downloads each, date-stamps it
 │                                                       NAME_<updated>_<today>.xlsx
 │                            _wait_for_download()       polls until the .crdownload settles (180 s cap)
-│                            copy_clean_copies()        drops undated copies into IMPORT_DIR
+│                            copy_clean_copies()        cleans each dated file, then drops
+│                                                       undated copies into IMPORT_DIR
 │                            screenshot_import_folder() opens the folder, crops to that window
 │                            send_email()               Outlook via COM; AUTO_SEND=false only drafts
 │
 ├─ adjustFile.py         Step 2 — reshape the workbook, then load it
+│                          _remove_duplicate_rows()  deletes rows that became exact copies
+│                                                    once the columns were removed (BOMn.xlsx)
 │                          class NikeBoxAdjustFile:
 │                            adjustFile()          deletes the unused columns and builds SEASON_U
 │                            _build_season_column()  the SEASON_U derivation
@@ -303,6 +306,21 @@ BOX Selenium For BOM/
   fails on a dated file it prints `✗ Duplicate check failed…` and checks the
   import copy instead; if that fails too, the file goes to the import with
   its duplicates.
+- **Duplicates are removed twice, on purpose.** `main.py` cleans the downloaded
+  files (all 56 columns). `adjustFile.py` cleans BOM1…BOM5 again after it
+  deletes columns, because rows that differed only in a deleted column are
+  now identical.
+- **Two database tables, two sources.** The `IMPORT_BOMNIKE` package empties
+  `HIT_BOMNIKE` and reloads it from BOM1…BOM5.xlsx (27 columns). A separate
+  job, not in this repo, loads `MASTER_EXCELBOM` (all 56 Box columns, plus
+  `INSERTDATE`) from the downloaded files — so a duplicate in the download
+  folder shows up there, and in `VIEW_MASTER_BOM_DETECT`, even when the
+  import copies are clean. That is why the dated files are cleaned too
+  (Dec 2026: style JX5413 SP28 came from Box with every row twice).
+- **Keep the output on a console.** The `✓` / `✗` progress marks can't be
+  written to a Windows cp1252 pipe or file, so `python main.py > log.txt`
+  stops with `UnicodeEncodeError`. Run it in a console window, or set
+  `PYTHONIOENCODING=utf-8` before redirecting.
 - **"Today" / "Yesterday" are Box's own labels**, based on Box's timezone/clock
   — that's why the Monday-morning run works.
 - **The two dates in a filename can differ.** A file updated yesterday is saved
